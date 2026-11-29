@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log"
+	"net/http"
+	"strings"
 
 	"github.com/pkg/errors"
 )
 
+const cspmPluginPath = "/v2/customplugin"
+
+// Plugin is a CSPM custom plugin as served by the /v2/customplugin API.
 type Plugin struct {
 	ID                int    `json:"id,omitempty"`
 	Cloud             string `json:"cloud,omitempty"`
@@ -17,10 +20,14 @@ type Plugin struct {
 	Description       string `json:"description"`
 	Severity          string `json:"severity,omitempty"`
 	RecommendedAction string `json:"recommended_action"`
-	Link              string `json:"link,omitempty"`
-	MoreInfo          string `json:"more_info"`
-	CategoryID        int    `json:"category_id,omitempty"`
-	CustomID          string `json:"custom_id,omitempty"`
+	// Link is always sent: the API stores an empty link as "no link", which is the
+	// only way an update can clear one.
+	Link       string `json:"link"`
+	MoreInfo   string `json:"more_info"`
+	CategoryID int    `json:"category_id,omitempty"`
+	// CustomID is left out when empty: the API requires 1-255 characters and has no
+	// way to clear it, so the resource replaces the plugin instead.
+	CustomID string `json:"custom_id,omitempty"`
 
 	Severities []SeverityOverride `json:"severities,omitempty"`
 	ASL        *ASL               `json:"asl,omitempty"`
@@ -40,6 +47,23 @@ type ASL struct {
 	Scope          json.RawMessage `json:"scope,omitempty"`
 }
 
+// pluginUpdate is the body of an update. The API rejects id and cloud on update,
+// and records severity as an account override rather than on the plugin, so it is
+// sent only when it changes.
+type pluginUpdate struct {
+	Title             string `json:"title"`
+	Description       string `json:"description"`
+	Severity          string `json:"severity,omitempty"`
+	RecommendedAction string `json:"recommended_action"`
+	Link              string `json:"link"`
+	MoreInfo          string `json:"more_info"`
+	CategoryID        int    `json:"category_id,omitempty"`
+	CustomID          string `json:"custom_id,omitempty"`
+	ASL               *ASL   `json:"asl,omitempty"`
+}
+
+// EffectiveSeverity is the account-wide severity: the override that is not scoped to a
+// key when there is one, otherwise the plugin's own severity.
 func (p *Plugin) EffectiveSeverity() string {
 	for _, s := range p.Severities {
 		if s.KeyID == nil {
@@ -49,191 +73,182 @@ func (p *Plugin) EffectiveSeverity() string {
 	return p.Severity
 }
 
+// cspmPluginURL returns the API URL for path under /v2/customplugin. Custom plugins live
+// in the CSPM API, which only Aqua SaaS environments reach (the same rule as groups and
+// SaaS users).
+func (cli *Client) cspmPluginURL(path string) (string, error) {
+	if cli.clientType != Saas && cli.clientType != SaasDev {
+		return "", fmt.Errorf("CSPM custom plugins are supported only in Aqua SaaS environments")
+	}
+	return cli.tokenUrl + cspmPluginPath + path, nil
+}
+
+// GetPlugin returns the custom plugin with the given ID, or nil when the API has no
+// such plugin (deleted, or not an ASL v2 custom plugin of this account).
 func (cli *Client) GetPlugin(id int) (*Plugin, error) {
-	var err error
-	var response Plugin
-	request := cli.gorequest
-	apiPath := fmt.Sprintf("/v2/customplugin/%d", id)
-	err = cli.limiter.Wait(context.Background())
+	action := fmt.Sprintf("failed getting CSPM plugin %d", id)
+	url, err := cli.cspmPluginURL(fmt.Sprintf("/%d", id))
 	if err != nil {
 		return nil, err
 	}
-
-	events, body, errs := request.Clone().Set("Authorization", "Bearer "+cli.token).Get(cli.tokenUrl + apiPath).End()
-	if errs != nil {
-		return nil, errors.Wrap(getMergedError(errs), fmt.Sprintf("failed getting CSPM plugin with ID: %d", id))
+	if err := cli.limiter.Wait(context.Background()); err != nil {
+		return nil, err
 	}
+
+	resp, body, errs := cli.gorequest.Clone().Set("Authorization", "Bearer "+cli.token).Get(url).End()
+	if errs != nil {
+		return nil, errors.Wrap(getMergedError(errs), action)
+	}
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return nil, nil
+	default:
+		return nil, cspmAPIError(action, resp.StatusCode, body)
+	}
+
 	var result struct {
 		Data Plugin `json:"data"`
 	}
-
-	if events.StatusCode == 200 {
-		err = json.Unmarshal([]byte(body), &result)
-		if err != nil {
-			log.Printf("Error unmarshaling response body")
-			return nil, errors.Wrap(err, fmt.Sprintf("couldn't unmarshal get CSPM plugin response. Body: %v", body))
-		}
-		response = result.Data
-	} else {
-		var errorResponse ErrorResponse
-		err = json.Unmarshal([]byte(body), &errorResponse)
-		if err != nil {
-			log.Println("failed to unmarshal error response")
-			return nil, fmt.Errorf("failed getting CSPM plugin with ID: %d. Status: %v, Response: %v", id, events.StatusCode, body)
-		}
-		return nil, fmt.Errorf("failed getting CSPM plugin with ID %v. Status: %v, error message: %v", id, events.StatusCode, errorResponse.Message)
+	if err := json.Unmarshal([]byte(body), &result); err != nil {
+		return nil, errors.Wrap(err, fmt.Sprintf("couldn't unmarshal CSPM plugin %d response. Body: %v", id, body))
 	}
-	return &response, nil
+	return &result.Data, nil
 }
 
+// CreatePlugin creates plugin and returns it with the ID the API assigned.
 func (cli *Client) CreatePlugin(plugin Plugin) (*Plugin, error) {
+	action := fmt.Sprintf("failed creating CSPM plugin %q", plugin.Title)
+	url, err := cli.cspmPluginURL("")
+	if err != nil {
+		return nil, err
+	}
 	payload, err := json.Marshal(plugin)
 	if err != nil {
 		return nil, err
 	}
-
-	request := cli.gorequest
-	apiPath := fmt.Sprintf("/v2/customplugin")
-	err = cli.limiter.Wait(context.Background())
-	if err != nil {
+	if err := cli.limiter.Wait(context.Background()); err != nil {
 		return nil, err
 	}
-	log.Println(string(payload))
 
-	resp, body, errs := request.Clone().Set("Authorization", "Bearer "+cli.token).Post(cli.tokenUrl + apiPath).Send(string(payload)).End()
-
+	resp, body, errs := cli.gorequest.Clone().Set("Authorization", "Bearer "+cli.token).Post(url).Send(string(payload)).End()
 	if errs != nil {
-		return nil, errors.Wrap(getMergedError(errs), "failed creating cspm plugin.")
+		return nil, errors.Wrap(getMergedError(errs), action)
+	}
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		return nil, cspmAPIError(action, resp.StatusCode, body)
 	}
 
 	var result struct {
 		Data Plugin `json:"data"`
 	}
-	if resp.StatusCode == 200 || resp.StatusCode == 201 {
-		err = json.Unmarshal([]byte(body), &result)
-		if err != nil {
-			return nil, fmt.Errorf("Failed to unmarshal response body: %v", body)
-		}
-		if result.Data.ID == 0 {
-			return nil, fmt.Errorf("Plugin created (HTTP %d) but no ID found in response body: %v", resp.StatusCode, body)
-		}
-	} else {
-		var errorResponse ErrorResponse
-		err = json.Unmarshal([]byte(body), &errorResponse)
-		if err != nil {
-			log.Printf("Failed to Unmarshal response Body to ErrorResponse. Body: %v", body)
-			return nil, fmt.Errorf("failed creating CSPM plugin with ID: %v. Status: %v, Response: %v", plugin.ID, resp.StatusCode, body)
-		}
-		return nil, fmt.Errorf("failed creating CSPM plugin. status: %v. error message: %v", resp.Status, errorResponse.Message)
+	if err := json.Unmarshal([]byte(body), &result); err != nil {
+		return nil, errors.Wrap(err, fmt.Sprintf("couldn't unmarshal create CSPM plugin response. Body: %v", body))
+	}
+	if result.Data.ID == 0 {
+		return nil, fmt.Errorf("CSPM plugin created (HTTP %d) but no ID found in response body: %v", resp.StatusCode, body)
 	}
 	plugin.ID = result.Data.ID
-
 	return &plugin, nil
 }
 
-func (cli *Client) UpdatePlugin(plugin *Plugin) error {
-	pluginID := plugin.ID
-	if pluginID == 0 {
+// UpdatePlugin replaces the editable fields of plugin id with those in plugin in a single
+// request. Cloud cannot change; plugin.Severity is sent only when it is non-empty.
+func (cli *Client) UpdatePlugin(id int, plugin Plugin) error {
+	if id == 0 {
 		return fmt.Errorf("plugin ID is required for update")
 	}
-
-	// reset these fields, update api doesn't accept them as they cannot be changed
-	plugin.ID = 0
-	plugin.Cloud = ""
-
-	payload, err := json.Marshal(plugin)
+	action := fmt.Sprintf("failed modifying CSPM plugin %d", id)
+	url, err := cli.cspmPluginURL(fmt.Sprintf("/%d", id))
 	if err != nil {
 		return err
 	}
-
-	request := cli.gorequest
-	apiPath := fmt.Sprintf("/v2/customplugin/%d", pluginID)
-	err = cli.limiter.Wait(context.Background())
+	payload, err := json.Marshal(pluginUpdate{
+		Title:             plugin.Title,
+		Description:       plugin.Description,
+		Severity:          plugin.Severity,
+		RecommendedAction: plugin.RecommendedAction,
+		Link:              plugin.Link,
+		MoreInfo:          plugin.MoreInfo,
+		CategoryID:        plugin.CategoryID,
+		CustomID:          plugin.CustomID,
+		ASL:               plugin.ASL,
+	})
 	if err != nil {
 		return err
 	}
+	if err := cli.limiter.Wait(context.Background()); err != nil {
+		return err
+	}
 
-	resp, _, errs := request.Clone().Set("Authorization", "Bearer "+cli.token).Put(cli.tokenUrl + apiPath).Send(string(payload)).End()
-
+	resp, body, errs := cli.gorequest.Clone().Set("Authorization", "Bearer "+cli.token).Put(url).Send(string(payload)).End()
 	if errs != nil {
-		return errors.Wrap(getMergedError(errs), fmt.Sprintf("failed modifying CSPM plugin ID: %d", pluginID))
+		return errors.Wrap(getMergedError(errs), action)
 	}
-
-	if resp.StatusCode != 200 && resp.StatusCode != 201 {
-		body, err := io.ReadAll(resp.Body)
-		if err != nil {
-			log.Printf("Failed to read response Body")
-			return err
-		}
-		var errorResponse ErrorResponse
-		err = json.Unmarshal(body, &errorResponse)
-		if err != nil {
-			log.Printf("Failed to Unmarshal response Body to ErrorResponse. Body: %v. error: %v", string(body), err)
-			return err
-		}
-		return fmt.Errorf("failed modifying CSPM plugin. status: %v. error message: %v", resp.Status, errorResponse.Message)
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		return cspmAPIError(action, resp.StatusCode, body)
 	}
-
 	return nil
 }
 
-func (cli *Client) UpdatePluginSeverity(pluginID int, severity string) error {
-	data := map[string]string{"severity": severity}
-	payload, err := json.Marshal(data)
+// DeletePlugin deletes plugin id. A plugin that is already gone counts as deleted.
+func (cli *Client) DeletePlugin(id int) error {
+	action := fmt.Sprintf("failed deleting CSPM plugin %d", id)
+	url, err := cli.cspmPluginURL(fmt.Sprintf("/%d", id))
 	if err != nil {
 		return err
 	}
-
-	request := cli.gorequest
-	apiPath := fmt.Sprintf("/v2/customplugin/%d", pluginID)
-	err = cli.limiter.Wait(context.Background())
-	if err != nil {
+	if err := cli.limiter.Wait(context.Background()); err != nil {
 		return err
 	}
 
-	resp, _, errs := request.Clone().Set("Authorization", "Bearer "+cli.token).Put(cli.tokenUrl + apiPath).Send(string(payload)).End()
-
+	resp, body, errs := cli.gorequest.Clone().Set("Authorization", "Bearer "+cli.token).Delete(url).End()
 	if errs != nil {
-		return errors.Wrap(getMergedError(errs), fmt.Sprintf("failed modifying CSPM plugin ID: %d", pluginID))
+		return errors.Wrap(getMergedError(errs), action)
 	}
-
-	if resp.StatusCode != 200 && resp.StatusCode != 201 {
-		body, err := io.ReadAll(resp.Body)
-		if err != nil {
-			log.Printf("Failed to read response Body")
-			return err
-		}
-		var errorResponse ErrorResponse
-		err = json.Unmarshal(body, &errorResponse)
-		if err != nil {
-			log.Printf("Failed to Unmarshal response Body to ErrorResponse. Body: %v. error: %v", string(body), err)
-			return err
-		}
-		return fmt.Errorf("failed modifying CSPM plugin. status: %v. error message: %v", resp.Status, errorResponse.Message)
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusCreated, http.StatusNoContent, http.StatusNotFound:
+		return nil
 	}
-
-	return nil
+	return cspmAPIError(action, resp.StatusCode, body)
 }
 
-func (cli *Client) DeletePlugin(pluginID int) error {
-	request := cli.gorequest
-	apiPath := fmt.Sprintf("/v2/customplugin/%d", pluginID)
-	err := cli.limiter.Wait(context.Background())
-	if err != nil {
-		return err
+// cspmAPIError builds the error for a failed custom plugin request. The API puts a
+// generic summary in "message" ("Invalid request") and the actionable detail in
+// "errors": plain strings from the controller, or {field, message} objects from request
+// validation.
+func cspmAPIError(action string, status int, body string) error {
+	var response struct {
+		Message string            `json:"message"`
+		Errors  []json.RawMessage `json:"errors"`
 	}
-	resp, body, errs := request.Clone().Set("Authorization", "Bearer "+cli.token).Delete(cli.tokenUrl + apiPath).End()
-	if errs != nil {
-		return errors.Wrap(getMergedError(errs), "failed deleting CSPM plugin")
+	if err := json.Unmarshal([]byte(body), &response); err != nil || (response.Message == "" && len(response.Errors) == 0) {
+		return fmt.Errorf("%s. Status: %d, Response: %s", action, status, body)
 	}
-	if resp.StatusCode != 200 && resp.StatusCode != 201 && resp.StatusCode != 204 {
-		var errorResponse ErrorResponse
-		err := json.Unmarshal([]byte(body), &errorResponse)
-		if err != nil {
-			log.Printf("Failed to Unmarshal response Body to ErrorResponse. Body: %v.", body)
-			return err
+
+	var details []string
+	for _, raw := range response.Errors {
+		var text string
+		if json.Unmarshal(raw, &text) == nil {
+			if text != "" {
+				details = append(details, text)
+			}
+			continue
 		}
-		return fmt.Errorf("failed deleting CSPM plugin, status: %v. error message: %v", resp.Status, errorResponse.Message)
+		var field struct {
+			Field   string `json:"field"`
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(raw, &field) == nil && field.Message != "" {
+			details = append(details, strings.TrimSpace(strings.TrimPrefix(field.Field, "data.")+" "+field.Message))
+			continue
+		}
+		details = append(details, string(raw))
 	}
-	return nil
+
+	msg := fmt.Sprintf("%s. Status: %d, error message: %s", action, status, response.Message)
+	if len(details) > 0 {
+		msg += ": " + strings.Join(details, "; ")
+	}
+	return errors.New(msg)
 }
