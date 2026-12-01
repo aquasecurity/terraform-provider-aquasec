@@ -359,6 +359,7 @@ func buildASLFromData(d *schema.ResourceData) (*client.ASL, error) {
 	targetResource := aslMap["target_resource"].(string)
 	conditionsText := aslMap["conditions"].(string)
 	scopeText, _ := aslMap["scope"].(string)
+	scopeText = strings.TrimSpace(scopeText)
 
 	if err := checkASLAPIs(apis, targetResource, conditionsText, scopeText); err != nil {
 		return nil, err
