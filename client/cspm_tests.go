@@ -88,7 +88,16 @@ func (cli *Client) GetCspmPlugins(search string) ([]CspmPluginSummary, error) {
 		}
 		plugins = append(plugins, result.Data.Tests...)
 
-		if len(result.Data.Tests) == 0 || page >= result.Data.TotalPages {
+		if len(result.Data.Tests) == 0 {
+			return plugins, nil
+		}
+		// totalPages may be 0 when the API does not report it. Then keep
+		// reading while pages come back full, and stop at the first short page.
+		if result.Data.TotalPages > 0 {
+			if page >= result.Data.TotalPages {
+				return plugins, nil
+			}
+		} else if len(result.Data.Tests) < cspmTestsPageSize {
 			return plugins, nil
 		}
 	}

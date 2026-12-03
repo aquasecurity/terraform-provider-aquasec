@@ -67,3 +67,42 @@ func TestGetCspmPlugins_NoSearchParameterWhenEmpty(t *testing.T) {
 		t.Errorf("search must be left out when empty: %s", (*requests)[0].url)
 	}
 }
+
+func TestGetCspmPlugins_KeepsPagingWhenTotalPagesIsZero(t *testing.T) {
+	fullPage := func(page int) string {
+		tests := ""
+		for i := 0; i < cspmTestsPageSize; i++ {
+			if i > 0 {
+				tests += ","
+			}
+			tests += fmt.Sprintf(`{"id":%d,"cloud":"aws","title":"Plugin %d"}`, (page-1)*cspmTestsPageSize+i+1, i)
+		}
+		return fmt.Sprintf(`{"status":200,"code":0,"data":{"count":0,"totalPages":0,"pagesize":%d,"page":%d,"tests":[%s]}}`, cspmTestsPageSize, page, tests)
+	}
+	cli, requests := newCspmTestClient(t, func(req cspmRequest) (int, string) {
+		u, _ := url.Parse(req.url)
+		switch u.Query().Get("page") {
+		case "1":
+			return http.StatusOK, fullPage(1)
+		case "2":
+			return http.StatusOK, fullPage(2)
+		case "3":
+			return http.StatusOK, `{"status":200,"code":0,"data":{"count":0,"totalPages":0,"pagesize":100,"page":3,"tests":[
+				{"id":201,"cloud":"aws","title":"Last plugin"}]}}`
+		}
+		t.Errorf("unexpected page in %s", req.url)
+		return http.StatusOK, `{"status":200,"code":0,"data":{"tests":[]}}`
+	})
+
+	plugins, err := cli.GetCspmPlugins("")
+	if err != nil {
+		t.Fatalf("list plugins: %v", err)
+	}
+	want := 2*cspmTestsPageSize + 1
+	if len(plugins) != want || len(*requests) != 3 {
+		t.Fatalf("expected %d plugins from 3 requests, got %d plugins from %d requests", want, len(plugins), len(*requests))
+	}
+	if plugins[want-1].Id != 201 {
+		t.Errorf("expected last plugin id 201, got %d", plugins[want-1].Id)
+	}
+}
