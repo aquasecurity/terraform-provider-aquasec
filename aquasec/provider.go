@@ -151,6 +151,10 @@ func Provider(v string) *schema.Provider {
 			"aquasec_response_policy":         resourceResponsePolicy(),
 			"aquasec_secure_ai_integration":   resourceSecureAIIntegration(),
 			"aquasec_cspm_plugin":             resourceCspmPlugin(),
+
+			//cspm (saas):
+			"aquasec_cspm_compliance_program": resourceCspmComplianceProgram(),
+			"aquasec_cspm_compliance_control": resourceCspmComplianceControl(),
 		},
 		DataSourcesMap: map[string]*schema.Resource{
 			"aquasec_users":                       dataSourceUsers(),
@@ -193,6 +197,11 @@ func Provider(v string) *schema.Provider {
 			"aquasec_response_policies":       dataResponsePolicy(),
 			"aquasec_response_policy_config":  dataResponsePolicyConfig(),
 			"aquasec_secure_ai_integration":   dataSecureAIIntegration(),
+
+			//cspm (saas):
+			"aquasec_cspm_compliance_programs": dataSourceCspmCompliancePrograms(),
+			"aquasec_cspm_compliance_control":  dataSourceCspmComplianceControl(),
+			"aquasec_cspm_plugins":             dataSourceCspmPlugins(),
 		},
 		ConfigureContextFunc: providerConfigure,
 	}
