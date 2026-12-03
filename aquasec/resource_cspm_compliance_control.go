@@ -83,10 +83,16 @@ func resourceCspmComplianceControlCreate(ctx context.Context, d *schema.Resource
 	}
 	d.SetId(fmt.Sprintf("%d", control.Id))
 
-	for _, pluginId := range expandIntSet(d.Get("plugin_ids").(*schema.Set)) {
-		if err := c.AddCspmComplianceControlTest(d.Id(), pluginId); err != nil {
-			return diag.FromErr(fmt.Errorf("control %s was created but mapping plugin %d failed: %w", d.Id(), pluginId, err))
+	pluginIds := expandIntSet(d.Get("plugin_ids").(*schema.Set))
+	if deleted, err := mapNewCspmComplianceControlPlugins(c, d.Id(), pluginIds); err != nil {
+		if deleted {
+			// Nothing is left in Aqua, so the next apply creates the control afresh.
+			d.SetId("")
+			return diag.FromErr(err)
 		}
+		// The control could not be deleted: keep its ID so Terraform tracks it
+		// (as tainted) and record the plugins that are actually mapped.
+		return append(diag.FromErr(err), resourceCspmComplianceControlRead(ctx, d, m)...)
 	}
 
 	return resourceCspmComplianceControlRead(ctx, d, m)
@@ -95,29 +101,61 @@ func resourceCspmComplianceControlCreate(ctx context.Context, d *schema.Resource
 func resourceCspmComplianceControlUpdate(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
 	c := m.(*client.Client)
 
+	var err error
 	if d.HasChanges("name", "description") {
-		if err := c.UpdateCspmComplianceControl(d.Id(), expandCspmComplianceControl(d)); err != nil {
-			return diag.FromErr(err)
-		}
+		err = c.UpdateCspmComplianceControl(d.Id(), expandCspmComplianceControl(d))
 	}
-
-	if d.HasChange("plugin_ids") {
+	if err == nil && d.HasChange("plugin_ids") {
 		oldRaw, newRaw := d.GetChange("plugin_ids")
 		oldSet, newSet := oldRaw.(*schema.Set), newRaw.(*schema.Set)
-
-		for _, pluginId := range expandIntSet(oldSet.Difference(newSet)) {
-			if err := c.RemoveCspmComplianceControlTest(d.Id(), pluginId); err != nil {
-				return diag.FromErr(fmt.Errorf("failed to unmap plugin %d from control %s: %w", pluginId, d.Id(), err))
-			}
-		}
-		for _, pluginId := range expandIntSet(newSet.Difference(oldSet)) {
-			if err := c.AddCspmComplianceControlTest(d.Id(), pluginId); err != nil {
-				return diag.FromErr(fmt.Errorf("failed to map plugin %d to control %s: %w", pluginId, d.Id(), err))
-			}
-		}
+		err = changeCspmComplianceControlPlugins(c, d.Id(),
+			expandIntSet(newSet.Difference(oldSet)), expandIntSet(oldSet.Difference(newSet)))
+	}
+	if err != nil {
+		// Record what Aqua actually holds, so the next plan shows the changes
+		// that were not applied instead of treating them as done.
+		return append(diag.FromErr(err), resourceCspmComplianceControlRead(ctx, d, m)...)
 	}
 
 	return resourceCspmComplianceControlRead(ctx, d, m)
+}
+
+// cspmComplianceControlPluginAPI is the part of the client used to change a
+// control's plugin mappings.
+type cspmComplianceControlPluginAPI interface {
+	AddCspmComplianceControlTest(controlId string, testId int) error
+	RemoveCspmComplianceControlTest(controlId string, testId int) error
+	DeleteCspmComplianceControl(id string) error
+}
+
+// changeCspmComplianceControlPlugins unmaps remove and then maps add,
+// stopping at the first failure.
+func changeCspmComplianceControlPlugins(api cspmComplianceControlPluginAPI, controlId string, add, remove []int) error {
+	for _, pluginId := range remove {
+		if err := api.RemoveCspmComplianceControlTest(controlId, pluginId); err != nil {
+			return fmt.Errorf("failed to unmap plugin %d from control %s: %w", pluginId, controlId, err)
+		}
+	}
+	for _, pluginId := range add {
+		if err := api.AddCspmComplianceControlTest(controlId, pluginId); err != nil {
+			return fmt.Errorf("failed to map plugin %d to control %s: %w", pluginId, controlId, err)
+		}
+	}
+	return nil
+}
+
+// mapNewCspmComplianceControlPlugins maps plugins to a control that was just
+// created. If a mapping fails, it deletes the control so that no half-built
+// control is left in Aqua, and reports whether the delete succeeded.
+func mapNewCspmComplianceControlPlugins(api cspmComplianceControlPluginAPI, controlId string, pluginIds []int) (deleted bool, err error) {
+	mapErr := changeCspmComplianceControlPlugins(api, controlId, pluginIds, nil)
+	if mapErr == nil {
+		return false, nil
+	}
+	if delErr := api.DeleteCspmComplianceControl(controlId); delErr != nil && !isCspmNotFound(delErr) {
+		return false, fmt.Errorf("%w; deleting the new control %s also failed: %v", mapErr, controlId, delErr)
+	}
+	return true, fmt.Errorf("%w; the new control %s was deleted", mapErr, controlId)
 }
 
 func resourceCspmComplianceControlDelete(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
