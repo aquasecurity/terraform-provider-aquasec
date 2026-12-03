@@ -12,20 +12,18 @@ import (
 // CSPM compliance programs and controls live on the CSPM API (cli.tokenUrl,
 // e.g. https://eu-1.api.cloudsploit.com) and are only available in Aqua SaaS.
 //
-// Endpoints observed in the Aqua console:
-//   - POST /v2/programs                       {name, description}
-//   - GET  /v2/programs?expand=control&global=true
-//   - POST /v2/controls                       {name, description, program_id}
-//   - GET  /v2/controls/{id}?expand=test
-//   - PUT  /v2/controls/{id}                  {action: "adding", test_id}
-//
-// Endpoints NOT observed, inferred from the matching /v2/groups API
-// (PUT {name} to rename, PUT {action: "removing", ...}, DELETE /{id}):
+// Endpoints, as used by the Aqua console (success is 200, or 201 on create):
+//   - POST   /v2/programs                     {name, description}
+//   - GET    /v2/programs?expand=control&global=true
 //   - PUT    /v2/programs/{id}                {name, description}
 //   - DELETE /v2/programs/{id}
+//   - POST   /v2/controls                     {name, description, program_id}
+//   - GET    /v2/controls/{id}?expand=test
 //   - PUT    /v2/controls/{id}                {name, description}
-//   - PUT    /v2/controls/{id}                {action: "removing", test_id}
+//   - PUT    /v2/controls/{id}                {action: "adding" | "removing", test_id}
 //   - DELETE /v2/controls/{id}
+//
+// There is no single-program GET in use, so programs are read from the list.
 
 const (
 	cspmProgramsPath = "/v2/programs"
@@ -65,7 +63,7 @@ type CspmComplianceTest struct {
 }
 
 // UnmarshalJSON accepts either a bare test id or an object carrying "id" or
-// "test_id", since the console capture only showed empty test lists.
+// "test_id": the console has only been seen returning empty test lists.
 func (t *CspmComplianceTest) UnmarshalJSON(b []byte) error {
 	var id int
 	if err := json.Unmarshal(b, &id); err == nil {
