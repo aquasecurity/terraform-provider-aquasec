@@ -6,6 +6,7 @@ FEATURES:
 * **New Resource:** `aquasec_cspm_compliance_control` (SaaS only), including mapped CSPM plugins via `plugin_ids`
 * **New Data Source:** `aquasec_cspm_compliance_programs` (SaaS only)
 * **New Data Source:** `aquasec_cspm_compliance_control` (SaaS only)
+* **New Data Source:** `aquasec_cspm_plugins` (SaaS only): look up built-in and custom CSPM plugins by key, title, custom ID or search
 
 BUG FIXES:
 

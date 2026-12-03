@@ -201,6 +201,7 @@ func Provider(v string) *schema.Provider {
 			//cspm (saas):
 			"aquasec_cspm_compliance_programs": dataSourceCspmCompliancePrograms(),
 			"aquasec_cspm_compliance_control":  dataSourceCspmComplianceControl(),
+			"aquasec_cspm_plugins":             dataSourceCspmPlugins(),
 		},
 		ConfigureContextFunc: providerConfigure,
 	}

@@ -40,7 +40,7 @@ func resourceCspmComplianceControl() *schema.Resource {
 			"plugin_ids": {
 				Type:        schema.TypeSet,
 				Optional:    true,
-				Description: "IDs of the CSPM plugins mapped to the control, for example `aquasec_cspm_plugin.example.id` for a custom plugin. The Aqua API calls these tests (`test_id`).",
+				Description: "IDs of the CSPM plugins mapped to the control: `aquasec_cspm_plugin.<name>.id` for a custom plugin in the same configuration, or `ids` from the `aquasec_cspm_plugins` data source for built-in plugins and plugins managed elsewhere. The Aqua API calls these tests (`test_id`).",
 				Elem:        &schema.Schema{Type: schema.TypeInt},
 			},
 		},

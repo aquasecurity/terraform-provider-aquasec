@@ -42,16 +42,22 @@ func TestAccAquasecCspmCompliance_basic(t *testing.T) {
 					resource.TestCheckResourceAttrPair("data.aquasec_cspm_compliance_control.test", "name", testCspmComplianceControlResourceName, "name"),
 					resource.TestCheckResourceAttr("data.aquasec_cspm_compliance_control.test", "plugin_ids.#", "2"),
 					resource.TestCheckResourceAttrSet("data.aquasec_cspm_compliance_programs.all", "programs.#"),
+					resource.TestCheckResourceAttr("data.aquasec_cspm_plugins.custom", "ids.#", "1"),
+					resource.TestCheckResourceAttrPair("data.aquasec_cspm_plugins.custom", "ids.0", "aquasec_cspm_plugin.test.0", "id"),
+					resource.TestCheckResourceAttr("data.aquasec_cspm_plugins.versioning", "ids.#", "1"),
+					resource.TestCheckResourceAttr("data.aquasec_cspm_plugins.versioning", "plugins.0.built_in", "true"),
 				),
 			},
 			{
-				// Rename both, unmap plugin 0 and map plugin 2.
-				Config: testAccCspmComplianceConfig(name, name+"-updated", "second description", "[aquasec_cspm_plugin.test[1].id, aquasec_cspm_plugin.test[2].id]"),
+				// Rename both, unmap plugin 0, and map plugin 2 plus a built-in plugin found by the data source.
+				Config: testAccCspmComplianceConfig(name, name+"-updated", "second description",
+					"concat([aquasec_cspm_plugin.test[1].id, aquasec_cspm_plugin.test[2].id], data.aquasec_cspm_plugins.versioning.ids)"),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr(testCspmComplianceProgramResourceName, "name", name+"-updated"),
-					resource.TestCheckResourceAttr(testCspmComplianceControlResourceName, "plugin_ids.#", "2"),
+					resource.TestCheckResourceAttr(testCspmComplianceControlResourceName, "plugin_ids.#", "3"),
 					resource.TestCheckTypeSetElemAttrPair(testCspmComplianceControlResourceName, "plugin_ids.*", "aquasec_cspm_plugin.test.1", "id"),
 					resource.TestCheckTypeSetElemAttrPair(testCspmComplianceControlResourceName, "plugin_ids.*", "aquasec_cspm_plugin.test.2", "id"),
+					resource.TestCheckTypeSetElemAttrPair(testCspmComplianceControlResourceName, "plugin_ids.*", "data.aquasec_cspm_plugins.versioning", "ids.0"),
 				),
 			},
 			{
@@ -95,6 +101,20 @@ resource "aquasec_cspm_plugin" "test" {
       value    = "HTTPS"
     })
   }
+}
+
+# Plugins looked up without shared state: a custom plugin by title, and a
+# built-in plugin by its key, which is the same in every environment.
+data "aquasec_cspm_plugins" "custom" {
+  title       = "%[4]s-plugin-0"
+  plugin_type = "custom"
+  depends_on  = [aquasec_cspm_plugin.test]
+}
+
+data "aquasec_cspm_plugins" "versioning" {
+  query       = "bucketVersioning"
+  cloud       = "aws"
+  plugin_type = "built_in"
 }
 
 resource "aquasec_cspm_compliance_program" "test" {

@@ -62,7 +62,7 @@ resource "aquasec_cspm_compliance_control" "https_listeners" {
 ### Optional
 
 - `description` (String) Description of the control.
-- `plugin_ids` (Set of Number) IDs of the CSPM plugins mapped to the control, for example `aquasec_cspm_plugin.example.id` for a custom plugin. The Aqua API calls these tests (`test_id`).
+- `plugin_ids` (Set of Number) IDs of the CSPM plugins mapped to the control: `aquasec_cspm_plugin.<name>.id` for a custom plugin in the same configuration, or `ids` from the `aquasec_cspm_plugins` data source for built-in plugins and plugins managed elsewhere. The Aqua API calls these tests (`test_id`).
 
 ### Read-Only
 
