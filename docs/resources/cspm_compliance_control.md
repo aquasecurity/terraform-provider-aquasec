@@ -18,20 +18,36 @@ resource "aquasec_cspm_compliance_program" "example" {
   description = "Controls our cloud accounts must meet before going to production"
 }
 
-# A control in the program, with CSPM plugins mapped to it.
-# plugin_ids are the numeric IDs of CSPM plugins (called tests by the Aqua API).
-resource "aquasec_cspm_compliance_control" "logging" {
-  program_id  = aquasec_cspm_compliance_program.example.id
-  name        = "1.1 Logging is enabled"
-  description = "Audit and flow logs are enabled and retained"
-  plugin_ids  = [1335, 1106, 125, 873]
+# A custom CSPM plugin defined in the same configuration, so its ID can be
+# referenced from state instead of being looked up per environment.
+resource "aquasec_cspm_plugin" "https_listeners" {
+  cloud              = "aws"
+  category_id        = 1
+  title              = "Load balancer listeners redirect to HTTPS"
+  description        = "Checks that load balancer listeners redirect HTTP traffic to HTTPS."
+  more_info          = "Unencrypted listeners expose traffic in transit."
+  recommended_action = "Add a redirect action to HTTPS on every HTTP listener."
+  severity           = "high"
+
+  asl {
+    target_resource = "ELBv2:describeListeners"
+    apis            = ["ELBv2:describeLoadBalancers", "ELBv2:describeListeners"]
+    conditions = jsonencode({
+      type     = "condition"
+      api      = "ELBv2:describeListeners"
+      property = "Listeners[].DefaultActions[].RedirectConfig.Protocol"
+      op       = "EQ"
+      value    = "HTTPS"
+    })
+  }
 }
 
-resource "aquasec_cspm_compliance_control" "encryption" {
+# A control in the program, with the plugin mapped to it.
+resource "aquasec_cspm_compliance_control" "https_listeners" {
   program_id  = aquasec_cspm_compliance_program.example.id
-  name        = "1.2 Data is encrypted at rest"
-  description = "Storage and databases use encryption at rest"
-  plugin_ids  = [315, 232]
+  name        = "1.1 Traffic is encrypted in transit"
+  description = "Load balancers only serve HTTPS"
+  plugin_ids  = [aquasec_cspm_plugin.https_listeners.id]
 }
 ```
 
@@ -46,7 +62,7 @@ resource "aquasec_cspm_compliance_control" "encryption" {
 ### Optional
 
 - `description` (String) Description of the control.
-- `plugin_ids` (Set of Number) IDs of the CSPM plugins mapped to the control. The Aqua API calls these tests (`test_id`).
+- `plugin_ids` (Set of Number) IDs of the CSPM plugins mapped to the control, for example `aquasec_cspm_plugin.example.id` for a custom plugin. The Aqua API calls these tests (`test_id`).
 
 ### Read-Only
 
@@ -57,6 +73,7 @@ resource "aquasec_cspm_compliance_control" "encryption" {
 Import is supported using the following syntax:
 
 ```shell
-# Import a compliance control by its numeric ID
-terraform import aquasec_cspm_compliance_control.logging 3675
+# Import a compliance control by its numeric ID, as listed under its program
+# in the aquasec_cspm_compliance_programs data source.
+terraform import aquasec_cspm_compliance_control.https_listeners "$CONTROL_ID"
 ```

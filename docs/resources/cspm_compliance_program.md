@@ -48,6 +48,7 @@ output "program_id" {
 Import is supported using the following syntax:
 
 ```shell
-# Import a compliance program by its numeric ID
-terraform import aquasec_cspm_compliance_program.example 747
+# Import a compliance program by its numeric ID, as shown in the
+# aquasec_cspm_compliance_programs data source.
+terraform import aquasec_cspm_compliance_program.example "$PROGRAM_ID"
 ```

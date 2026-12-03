@@ -111,9 +111,9 @@ type cspmControlResponse struct {
 	Data CspmComplianceControl `json:"data"`
 }
 
-// cspmRequest sends a request to the CSPM API and returns the body when the
+// doCspmComplianceRequest sends a request to the CSPM API and returns the body when the
 // status is one of okCodes.
-func (cli *Client) cspmRequest(method, path string, payload interface{}, okCodes ...int) (string, error) {
+func (cli *Client) doCspmComplianceRequest(method, path string, payload interface{}, okCodes ...int) (string, error) {
 	if cli.clientType != Saas && cli.clientType != SaasDev {
 		return "", fmt.Errorf("CSPM compliance programs and controls are supported only in Aqua SaaS environment")
 	}
@@ -156,13 +156,13 @@ func (cli *Client) cspmRequest(method, path string, payload interface{}, okCodes
 	if resp.StatusCode == 404 {
 		return "", errors.Wrapf(ErrCspmComplianceNotFound, "%s %s returned status code: 404, response: %s", method, url, body)
 	}
-	return "", fmt.Errorf("unexpected status code: %d, response: %s", resp.StatusCode, body)
+	return "", cspmAPIError(fmt.Sprintf("failed %s %s", method, url), resp.StatusCode, body)
 }
 
 // GetCspmCompliancePrograms lists all compliance programs visible to the
 // account, built-in and custom, with their controls.
 func (cli *Client) GetCspmCompliancePrograms() ([]CspmComplianceProgram, error) {
-	body, err := cli.cspmRequest("GET", cspmProgramsPath+"?expand=control&global=true", nil, statusOK)
+	body, err := cli.doCspmComplianceRequest("GET", cspmProgramsPath+"?expand=control&global=true", nil, statusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +198,7 @@ func (cli *Client) CreateCspmComplianceProgram(program *CspmComplianceProgram) e
 		"name":        program.Name,
 		"description": program.Description,
 	}
-	body, err := cli.cspmRequest("POST", cspmProgramsPath, payload, statusCreated, statusOK)
+	body, err := cli.doCspmComplianceRequest("POST", cspmProgramsPath, payload, statusCreated, statusOK)
 	if err != nil {
 		return err
 	}
@@ -217,19 +217,19 @@ func (cli *Client) UpdateCspmComplianceProgram(id string, program *CspmComplianc
 		"name":        program.Name,
 		"description": program.Description,
 	}
-	_, err := cli.cspmRequest("PUT", fmt.Sprintf("%s/%s", cspmProgramsPath, id), payload, statusOK, statusCreated, statusNoContent)
+	_, err := cli.doCspmComplianceRequest("PUT", fmt.Sprintf("%s/%s", cspmProgramsPath, id), payload, statusOK, statusCreated, statusNoContent)
 	return err
 }
 
 // DeleteCspmComplianceProgram deletes a custom compliance program.
 func (cli *Client) DeleteCspmComplianceProgram(id string) error {
-	_, err := cli.cspmRequest("DELETE", fmt.Sprintf("%s/%s", cspmProgramsPath, id), nil, statusOK, statusNoContent)
+	_, err := cli.doCspmComplianceRequest("DELETE", fmt.Sprintf("%s/%s", cspmProgramsPath, id), nil, statusOK, statusNoContent)
 	return err
 }
 
 // GetCspmComplianceControl returns a control with its mapped plugins.
 func (cli *Client) GetCspmComplianceControl(id string) (*CspmComplianceControl, error) {
-	body, err := cli.cspmRequest("GET", fmt.Sprintf("%s/%s?expand=test", cspmControlsPath, id), nil, statusOK)
+	body, err := cli.doCspmComplianceRequest("GET", fmt.Sprintf("%s/%s?expand=test", cspmControlsPath, id), nil, statusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +251,7 @@ func (cli *Client) CreateCspmComplianceControl(control *CspmComplianceControl) e
 		"description": control.Description,
 		"program_id":  control.ProgramId,
 	}
-	body, err := cli.cspmRequest("POST", cspmControlsPath, payload, statusCreated, statusOK)
+	body, err := cli.doCspmComplianceRequest("POST", cspmControlsPath, payload, statusCreated, statusOK)
 	if err != nil {
 		return err
 	}
@@ -270,7 +270,7 @@ func (cli *Client) UpdateCspmComplianceControl(id string, control *CspmComplianc
 		"name":        control.Name,
 		"description": control.Description,
 	}
-	_, err := cli.cspmRequest("PUT", fmt.Sprintf("%s/%s", cspmControlsPath, id), payload, statusOK, statusCreated, statusNoContent)
+	_, err := cli.doCspmComplianceRequest("PUT", fmt.Sprintf("%s/%s", cspmControlsPath, id), payload, statusOK, statusCreated, statusNoContent)
 	return err
 }
 
@@ -289,12 +289,12 @@ func (cli *Client) changeCspmComplianceControlTest(controlId string, testId int,
 		"action":  action,
 		"test_id": testId,
 	}
-	_, err := cli.cspmRequest("PUT", fmt.Sprintf("%s/%s", cspmControlsPath, controlId), payload, statusOK, statusCreated, statusNoContent)
+	_, err := cli.doCspmComplianceRequest("PUT", fmt.Sprintf("%s/%s", cspmControlsPath, controlId), payload, statusOK, statusCreated, statusNoContent)
 	return err
 }
 
 // DeleteCspmComplianceControl deletes a control.
 func (cli *Client) DeleteCspmComplianceControl(id string) error {
-	_, err := cli.cspmRequest("DELETE", fmt.Sprintf("%s/%s", cspmControlsPath, id), nil, statusOK, statusNoContent)
+	_, err := cli.doCspmComplianceRequest("DELETE", fmt.Sprintf("%s/%s", cspmControlsPath, id), nil, statusOK, statusNoContent)
 	return err
 }
