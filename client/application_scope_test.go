@@ -39,7 +39,6 @@ func TestSLK128566_SaasClientUsesV2Endpoint(t *testing.T) {
 			cli := &Client{
 				url:        srv.URL,
 				clientType: tt.clientType,
-				saasUrl:    srv.URL,
 				gorequest:  gorequest.New(),
 				limiter:    rate.NewLimiter(10, 3),
 			}
@@ -85,7 +84,6 @@ func TestSLK128566_CreateUsesV2Endpoint(t *testing.T) {
 			cli := &Client{
 				url:        srv.URL,
 				clientType: tt.clientType,
-				saasUrl:    srv.URL,
 				gorequest:  gorequest.New(),
 				limiter:    rate.NewLimiter(10, 3),
 			}
