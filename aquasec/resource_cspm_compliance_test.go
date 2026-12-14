@@ -60,12 +60,18 @@ func TestAccAquasecCspmCompliance_basic(t *testing.T) {
 					resource.TestCheckTypeSetElemAttrPair(testCspmComplianceControlResourceName, "plugin_ids.*", "data.aquasec_cspm_plugins.versioning", "ids.0"),
 				),
 			},
+			// The import steps use a config without data sources. Terraform 1.3+ writes data
+			// sources into the imported state, and the SDK version used here (v2.19) then fails
+			// ImportStateVerify because it can't match them to a resource. Import reads from the
+			// API, so plugin_ids in this config doesn't affect what is verified.
 			{
+				Config:            testAccCspmComplianceImportConfig(name+"-updated", "second description"),
 				ResourceName:      testCspmComplianceProgramResourceName,
 				ImportState:       true,
 				ImportStateVerify: true,
 			},
 			{
+				Config:            testAccCspmComplianceImportConfig(name+"-updated", "second description"),
 				ResourceName:      testCspmComplianceControlResourceName,
 				ImportState:       true,
 				ImportStateVerify: true,
@@ -137,6 +143,23 @@ data "aquasec_cspm_compliance_programs" "all" {
   depends_on = [aquasec_cspm_compliance_control.test]
 }
 `, name, description, pluginIds, pluginPrefix)
+}
+
+// testAccCspmComplianceImportConfig is testAccCspmComplianceConfig without its data sources,
+// for the import steps.
+func testAccCspmComplianceImportConfig(name, description string) string {
+	return fmt.Sprintf(`
+resource "aquasec_cspm_compliance_program" "test" {
+  name        = "%[1]s"
+  description = "%[2]s"
+}
+
+resource "aquasec_cspm_compliance_control" "test" {
+  program_id  = aquasec_cspm_compliance_program.test.id
+  name        = "1.1 Terraform test control"
+  description = "Control created by acceptance test"
+}
+`, name, description)
 }
 
 func testAccCheckCspmComplianceProgramExists(n string) resource.TestCheckFunc {
