@@ -11,7 +11,7 @@ FEATURES:
 
 BUG FIXES:
 
-* `aquasec_container_runtime_policy`: Preserve `allowed_executables` while upgrading legacy state layouts.
+* `aquasec_container_runtime_policy`: Fix `Error: string is required` on `allowed_executables` when planning state created by v0.14.0 or earlier, and preserve `allowed_executables` while upgrading legacy state layouts (SLK-131724). ([#391](https://github.com/aquasecurity/terraform-provider-aquasec/pull/391))
 * `aquasec_permission_set_saas` and `aquasec_role_mapping_saas`: Use current SaaS access-management endpoints and normalize server-provided action names.
 * `aquasec_service` and `aquasec_firewall_policy`: Canonicalize omitted `anywhere` firewall resources as `0.0.0.0/0` to prevent persistent plan differences.
 * SaaS development authentication: Route API-key provisioning through the development endpoint.
