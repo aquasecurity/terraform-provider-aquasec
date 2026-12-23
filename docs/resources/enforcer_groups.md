@@ -42,6 +42,7 @@ description: |-
 - `block_admission_control` (Boolean) This applies only if both `Enable admission control` and Enforce mode are set. This additional option must be selected for admission control to work if the KubeEnforcer is not connected to any Gateway. If this option is not selected, admission control will be disabled; this will have no effect on containers already running.
 - `container_activity_protection` (Boolean) Set `True` to apply Container Runtime Policies, Image Profiles, and Firewall Policies to containers.
 - `container_antivirus_protection` (Boolean) This setting is available only when you have license for `Advanced Malware Protection`. Send true to make use of the license and enable the `Real-time Malware Protection` control in the Container Runtime policies.
+- `container_network_ebpf_protection` (Boolean) Set `True` to enforce network controls on containers with eBPF: IP and DNS reputation, cryptomining, port scanning and port block. Requires an `agent` group on Linux with `unified_mode` set to `true`, without unified mode the setting is saved but nothing is enforced. Cannot be combined with the legacy (netfilter) `network_protection` or `host_network_protection`. Firewall Policies and Risk Explorer are not supported with eBPF. Requires Aqua console version 2022.4.1044 (U16) or later and Enforcer version 2022.4.1044 (U49) or later.
 - `container_secure_ai` (Boolean) Enable Secure AI for container workloads.
 - `container_secure_ai_local_models` (Boolean) Enable Secure AI local models for container workloads.
 - `description` (String) A description of the Aqua Enforcer group.
@@ -52,6 +53,7 @@ description: |-
 - `host_assurance` (Boolean) Set `True` to enable host scanning and respective Host Assurance controls.
 - `host_behavioral_engine` (Boolean) Set `True` to enable these Host Runtime Policy controls: `OS Users and Groups Allowed` and `OS Users and Groups Blocked`
 - `host_forensics_collection` (Boolean) Select Enabled to send activity logs in your host to the Aqua Server for forensics purposes.
+- `host_network_ebpf_protection` (Boolean) Set `True` to enforce network controls on hosts with eBPF: IP and DNS reputation, cryptomining and port scanning. Requires an `agent` group on Linux with `unified_mode` set to `true`, without unified mode the setting is saved but nothing is enforced. Cannot be combined with the legacy (netfilter) `network_protection` or `host_network_protection`. Firewall Policies and Risk Explorer are not supported with eBPF. Requires Aqua console version 2022.4.1044 (U16) or later and Enforcer version 2022.4.1044 (U49) or later.
 - `host_network_protection` (Boolean) Set `True` to apply Firewall Policies to hosts, and allow recording network maps for Aqua services. The Network Firewall setting must be disabled when deploying the Aqua Enforcer on a machine running Rocky Linux. See https://docs.aquasec.com/docs/platform-support-limitations-rocky-linux for further information
 - `host_os` (String) The OS type for the host
 - `host_protection` (Boolean) Set `True` to enable all Host Runtime Policy controls except for `OS Users and Groups Allowed` and `OS Users and Groups Blocked`.

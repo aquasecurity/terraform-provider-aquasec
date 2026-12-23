@@ -1,3 +1,13 @@
+## 0.17.0 (Unreleased)
+
+FEATURES:
+
+* `aquasec_enforcer_groups`: Add `container_network_ebpf_protection` and `host_network_ebpf_protection` to the resource and data source, to enforce network protection with eBPF instead of the legacy netfilter technology. Requires Aqua console 2022.4.1044 (U16) or later and Enforcer 2022.4.1044 (U49) or later (SLK-158466).
+
+BUG FIXES:
+
+* `aquasec_enforcer_groups`: Report an error when the server rejects an update. The rejection was ignored before and the apply looked successful.
+
 ## 0.16.0 (Unreleased)
 
 FEATURES:

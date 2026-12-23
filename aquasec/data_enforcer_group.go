@@ -92,6 +92,16 @@ func dataSourceEnforcerGroup() *schema.Resource {
 				Description: "When set to `True` applies Firewall Policies to hosts, and allows recording network maps for Aqua services. The Network Firewall setting must be disabled when deploying the Aqua Enforcer on a machine running Rocky Linux. See https://docs.aquasec.com/docs/platform-support-limitations-rocky-linux for further information",
 				Computed:    true,
 			},
+			"container_network_ebpf_protection": {
+				Type:        schema.TypeBool,
+				Description: "When set to `True` network controls on containers are enforced with eBPF instead of the legacy (netfilter) technology.",
+				Computed:    true,
+			},
+			"host_network_ebpf_protection": {
+				Type:        schema.TypeBool,
+				Description: "When set to `True` network controls on hosts are enforced with eBPF instead of the legacy (netfilter) technology.",
+				Computed:    true,
+			},
 			"user_access_control": {
 				Type:        schema.TypeBool,
 				Description: "When set to `True` applies User Access Control Policies to containers. Note that Aqua Enforcers must be deployed with the AQUA_RUNC_INTERCEPTION environment variable set to 0 in order to use User Access Control Policies.",
@@ -473,6 +483,8 @@ func dataEnforcerGroupRead(ctx context.Context, d *schema.ResourceData, m interf
 		d.Set("forensics", group.ContainerForensicsCollection)
 		d.Set("host_forensics_collection", group.HostForensicsCollection)
 		d.Set("host_network_protection", group.HostNetworkProtection)
+		d.Set("container_network_ebpf_protection", group.ContainerNetworkEbpfProtection)
+		d.Set("host_network_ebpf_protection", group.HostNetworkEbpfProtection)
 		d.Set("user_access_control", group.UserAccessControl)
 		d.Set("enable_enforcer_group_prometheus", group.EnableEnforcerGroupPrometheus)
 		d.Set("image_assurance", group.ImageAssurance)

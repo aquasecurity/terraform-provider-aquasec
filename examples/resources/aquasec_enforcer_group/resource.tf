@@ -32,6 +32,20 @@ resource "aquasec_enforcer_groups" "group" {
   orchestrator {}
 }
 
+resource "aquasec_enforcer_groups" "group-ebpf" {
+  group_id = "tf-test-enforcer-ebpf"
+  type     = "agent"
+  enforce  = true
+  # eBPF network protection is enforced only in unified mode
+  unified_mode = true
+  # Network Protection with eBPF (Container Protection), instead of network_protection
+  container_network_ebpf_protection = true
+  # Network Protection with eBPF (Host Protection), instead of host_network_protection
+  host_network_ebpf_protection = true
+
+  orchestrator {}
+}
+
 resource "aquasec_enforcer_groups" "group-kube_enforcer" {
   group_id = "tf-test-kube_enforcer"
   type     = "kube_enforcer"
