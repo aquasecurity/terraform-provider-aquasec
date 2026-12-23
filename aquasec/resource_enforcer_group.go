@@ -22,6 +22,7 @@ func resourceEnforcerGroup() *schema.Resource {
 		Importer: &schema.ResourceImporter{
 			StateContext: schema.ImportStatePassthroughContext,
 		},
+		CustomizeDiff: validateEnforcerGroupNetworkEbpf,
 		Schema: map[string]*schema.Schema{
 			"admission_control": {
 				Type: schema.TypeBool,
@@ -172,6 +173,11 @@ func resourceEnforcerGroup() *schema.Resource {
 				Description: "This setting is available only when you have license for `Advanced Malware Protection`. Send true to make use of the license and enable the `Real-time Malware Protection` control in the Container Runtime policies.",
 				Optional:    true,
 			},
+			"container_network_ebpf_protection": {
+				Type:        schema.TypeBool,
+				Description: "Set `True` to enforce network controls on containers with eBPF: IP and DNS reputation, cryptomining, port scanning and port block. Requires an `agent` group on Linux with `unified_mode` set to `true`, without unified mode the setting is saved but nothing is enforced. Cannot be combined with the legacy (netfilter) `network_protection` or `host_network_protection`. Firewall Policies and Risk Explorer are not supported with eBPF. Requires Aqua console version 2022.4.1044 (U16) or later and Enforcer version 2022.4.1044 (U49) or later.",
+				Optional:    true,
+			},
 			"description": {
 				Type:        schema.TypeString,
 				Description: "A description of the Aqua Enforcer group.",
@@ -229,6 +235,11 @@ func resourceEnforcerGroup() *schema.Resource {
 			"host_forensics_collection": {
 				Type:        schema.TypeBool,
 				Description: "Select Enabled to send activity logs in your host to the Aqua Server for forensics purposes.",
+				Optional:    true,
+			},
+			"host_network_ebpf_protection": {
+				Type:        schema.TypeBool,
+				Description: "Set `True` to enforce network controls on hosts with eBPF: IP and DNS reputation, cryptomining and port scanning. Requires an `agent` group on Linux with `unified_mode` set to `true`, without unified mode the setting is saved but nothing is enforced. Cannot be combined with the legacy (netfilter) `network_protection` or `host_network_protection`. Firewall Policies and Risk Explorer are not supported with eBPF. Requires Aqua console version 2022.4.1044 (U16) or later and Enforcer version 2022.4.1044 (U49) or later.",
 				Optional:    true,
 			},
 			"host_network_protection": {
@@ -486,7 +497,7 @@ func resourceEnforcerGroupCreate(ctx context.Context, d *schema.ResourceData, m 
 		return diags
 	}
 	d.SetId(d.Get("group_id").(string))
-	return nil
+	return networkEbpfWarning(group)
 }
 
 func resourceEnforcerGroupRead(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
@@ -527,6 +538,8 @@ func resourceEnforcerGroupRead(ctx context.Context, d *schema.ResourceData, m in
 	d.Set("forensics", r.ContainerForensicsCollection)
 	d.Set("host_forensics_collection", r.HostForensicsCollection)
 	d.Set("host_network_protection", r.HostNetworkProtection)
+	d.Set("container_network_ebpf_protection", r.ContainerNetworkEbpfProtection)
+	d.Set("host_network_ebpf_protection", r.HostNetworkEbpfProtection)
 	d.Set("user_access_control", r.UserAccessControl)
 	d.Set("enable_enforcer_group_prometheus", r.EnableEnforcerGroupPrometheus)
 	d.Set("image_assurance", r.ImageAssurance)
@@ -599,11 +612,13 @@ func resourceEnforcerGroupUpdate(ctx context.Context, d *schema.ResourceData, m 
 		"block_admission_control",
 		"container_activity_protection",
 		"container_antivirus_protection",
+		"container_network_ebpf_protection",
 		"description",
 		"enforce",
 		"gateways",
 		"host_assurance",
 		"host_behavioral_engine",
+		"host_network_ebpf_protection",
 		"host_network_protection",
 		"host_os",
 		"host_protection",
@@ -645,6 +660,7 @@ func resourceEnforcerGroupUpdate(ctx context.Context, d *schema.ResourceData, m 
 			log.Println("[DEBUG]  error while updating enforcer r: ", err)
 			return diag.FromErr(err)
 		}
+		return networkEbpfWarning(group)
 	}
 	return nil
 }
@@ -657,6 +673,38 @@ func resourceEnforcerGroupDelete(ctx context.Context, d *schema.ResourceData, m 
 		return diag.FromErr(err)
 	}
 	return diag.FromErr(err)
+}
+
+// The same rules the server applies, so a bad combination fails at plan and not halfway through an apply.
+func validateEnforcerGroupNetworkEbpf(_ context.Context, d *schema.ResourceDiff, _ interface{}) error {
+	if !d.Get("container_network_ebpf_protection").(bool) && !d.Get("host_network_ebpf_protection").(bool) {
+		return nil
+	}
+
+	isAgent := !d.NewValueKnown("type") || d.Get("type").(string) == "agent"
+	if !isAgent || d.Get("host_os").(string) == "Windows" {
+		return fmt.Errorf("container_network_ebpf_protection and host_network_ebpf_protection are supported only on Linux groups of type \"agent\"")
+	}
+
+	if d.Get("network_protection").(bool) || d.Get("host_network_protection").(bool) {
+		return fmt.Errorf("container_network_ebpf_protection and host_network_ebpf_protection cannot be combined with network_protection or host_network_protection: " +
+			"containers and hosts share one network technology, eBPF or legacy (netfilter)")
+	}
+
+	return nil
+}
+
+// The server saves eBPF without unified mode, but the enforcers then run no network protection at all.
+func networkEbpfWarning(group client.EnforcerGroup) diag.Diagnostics {
+	if group.UnifiedMode || (!group.ContainerNetworkEbpfProtection && !group.HostNetworkEbpfProtection) {
+		return nil
+	}
+
+	return diag.Diagnostics{{
+		Severity: diag.Warning,
+		Summary:  "eBPF network protection is not enforced",
+		Detail:   fmt.Sprintf("Enforcer group %q has eBPF network protection enabled but unified_mode is off, so no network protection is enforced. Set unified_mode = true.", group.ID),
+	}}
 }
 
 func expandEnforcerGroup(d *schema.ResourceData) client.EnforcerGroup {
@@ -821,6 +869,16 @@ func expandEnforcerGroup(d *schema.ResourceData) client.EnforcerGroup {
 	hostNetworkProtection, ok := d.GetOk("host_network_protection")
 	if ok {
 		enforcerGroup.HostNetworkProtection = hostNetworkProtection.(bool)
+	}
+
+	containerNetworkEbpfProtection, ok := d.GetOk("container_network_ebpf_protection")
+	if ok {
+		enforcerGroup.ContainerNetworkEbpfProtection = containerNetworkEbpfProtection.(bool)
+	}
+
+	hostNetworkEbpfProtection, ok := d.GetOk("host_network_ebpf_protection")
+	if ok {
+		enforcerGroup.HostNetworkEbpfProtection = hostNetworkEbpfProtection.(bool)
 	}
 
 	hostOs, ok := d.GetOk("host_os")

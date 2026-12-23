@@ -50,6 +50,8 @@ type EnforcerGroup struct {
 	ContainerForensicsCollection              bool                         `json:"container_forensics_collection"`
 	HostForensicsCollection                   bool                         `json:"host_forensics_collection"`
 	HostNetworkProtection                     bool                         `json:"host_network_protection"`
+	ContainerNetworkEbpfProtection            bool                         `json:"container_network_ebpf_protection"`
+	HostNetworkEbpfProtection                 bool                         `json:"host_network_ebpf_protection"`
 	UserAccessControl                         bool                         `json:"user_access_control"`
 	ImageAssurance                            bool                         `json:"image_assurance"`
 	HostProtection                            bool                         `json:"host_protection"`
@@ -199,13 +201,13 @@ func (cli *Client) UpdateEnforcerGroup(group EnforcerGroup) error {
 	if err != nil {
 		return err
 	}
-	resp, _, errs := request.Clone().Set("Authorization", "Bearer "+cli.token).Put(cli.url+apiPath).Send(string(payload)).Param("update_enforcers", "true").End()
+	resp, data, errs := request.Clone().Set("Authorization", "Bearer "+cli.token).Put(cli.url+apiPath).Send(string(payload)).Param("update_enforcers", "true").End()
 	//resp, _, errs := request.Clone().Put(cli.url + apiPath).Send(string(payload)).End()
 	if errs != nil {
-		return errors.Wrap(err, "failed modifying enforcer group")
+		return errors.Wrap(getMergedError(errs), "failed modifying enforcer group")
 	}
 	if resp.StatusCode != 201 && resp.StatusCode != 204 && resp.StatusCode != 200 {
-		return err
+		return errors.Errorf("failed modifying enforcer group, status: %d, response: %s", resp.StatusCode, data)
 	}
 	return nil
 }
