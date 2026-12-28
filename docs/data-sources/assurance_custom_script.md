@@ -40,5 +40,6 @@ output "name" {
 - `name` (String) Name of the assurance script
 - `path` (String) Path of the script file
 - `snippet` (String) Content of the script
+- `type` (String) Assurance type the script runs under (e.g., Host), shown as Type in the console's Compliance Checks list
 
 

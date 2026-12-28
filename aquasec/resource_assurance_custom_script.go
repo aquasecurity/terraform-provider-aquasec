@@ -51,6 +51,15 @@ func resourceAssuranceScript() *schema.Resource {
 				Required:    true,
 				Description: "Kind of script (e.g., kubernetes)",
 			},
+			"type": {
+				Type:     schema.TypeString,
+				Optional: true,
+				Computed: true,
+				Description: "Assurance type the script runs under, shown as Type in the console's Compliance Checks list. " +
+					"Set `Host` for host custom compliance scripts with the `yaml` engine (kube-bench style), which the console sets on upload. " +
+					"Aqua only sends `yaml` scripts of type `Host` to enforcers, so host compliance scans fail when the type is empty. " +
+					"If omitted, the value stored in Aqua is kept.",
+			},
 			"author": {
 				Type:        schema.TypeString,
 				Computed:    true,
@@ -128,6 +137,9 @@ func setAssuranceScript(d *schema.ResourceData, script *client.AssuranceScript) 
 	if err := d.Set("kind", script.Kind); err != nil {
 		return err
 	}
+	if err := d.Set("type", script.Type); err != nil {
+		return err
+	}
 	if err := d.Set("author", script.Author); err != nil {
 		return err
 	}
@@ -144,7 +156,7 @@ func setAssuranceScript(d *schema.ResourceData, script *client.AssuranceScript) 
 func resourceAssuranceScriptUpdate(d *schema.ResourceData, m interface{}) error {
 	c := m.(*client.Client)
 
-	if d.HasChanges("description", "engine", "path", "snippet", "kind") {
+	if d.HasChanges("description", "engine", "path", "snippet", "kind", "type") {
 		script := expandAssuranceScript(d)
 		// Ensure we use the script_id for updates
 		script.ScriptID = d.Id()
@@ -203,6 +215,12 @@ func expandAssuranceScript(d *schema.ResourceData) *client.AssuranceScript {
 
 	if v, ok := d.GetOk("kind"); ok {
 		script.Kind = v.(string)
+	}
+
+	// type is Optional+Computed: when omitted from config, GetOk returns the value
+	// from state, so an update doesn't clear a type set in the console.
+	if v, ok := d.GetOk("type"); ok {
+		script.Type = v.(string)
 	}
 
 	return &script

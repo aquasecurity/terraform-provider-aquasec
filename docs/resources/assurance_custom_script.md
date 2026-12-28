@@ -19,6 +19,7 @@ resource "aquasec_assurance_custom_script" "aquasec_assurance_custom_script" {
   engine      = "yaml"
   path        = "test.yaml"
   kind        = "kubernetes"
+  type        = "Host"
   snippet     = <<-EOT
 		---
 		controls:
@@ -44,6 +45,7 @@ resource "aquasec_assurance_custom_script" "aquasec_assurance_custom_script" {
 ### Optional
 
 - `description` (String) Description of the assurance script
+- `type` (String) Assurance type the script runs under, shown as Type in the console's Compliance Checks list. Set `Host` for host custom compliance scripts with the `yaml` engine (kube-bench style), which the console sets on upload. Aqua only sends `yaml` scripts of type `Host` to enforcers, so host compliance scans fail when the type is empty. If omitted, the value stored in Aqua is kept.
 
 ### Read-Only
 

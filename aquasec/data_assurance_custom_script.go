@@ -45,6 +45,11 @@ func dataSourceAssuranceScript() *schema.Resource {
 				Computed:    true,
 				Description: "Kind of script (e.g., kubernetes)",
 			},
+			"type": {
+				Type:        schema.TypeString,
+				Computed:    true,
+				Description: "Assurance type the script runs under (e.g., Host), shown as Type in the console's Compliance Checks list",
+			},
 			"author": {
 				Type:        schema.TypeString,
 				Computed:    true,
