@@ -4,6 +4,7 @@ resource "aquasec_assurance_custom_script" "aquasec_assurance_custom_script" {
   engine      = "yaml"
   path        = "test.yaml"
   kind        = "kubernetes"
+  type        = "Host"
   snippet     = <<-EOT
 		---
 		controls:

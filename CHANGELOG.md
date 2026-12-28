@@ -1,3 +1,9 @@
+## 0.16.1 (Unreleased)
+
+BUG FIXES:
+
+* `aquasec_assurance_custom_script`: Add the optional `type` argument (for example `type = "Host"`), and expose `type` on the data source. Scripts created from Terraform were stored with an empty type, so Aqua did not send `yaml` host compliance scripts to enforcers and host compliance scans failed. When `type` is omitted, the value stored in Aqua is kept, so updates no longer clear a type set in the console. Existing scripts created without a type need `type = "Host"` added to their configuration, which updates them in place (SLK-158349).
+
 ## 0.16.0 (Unreleased)
 
 FEATURES:
